@@ -114,38 +114,59 @@ fn not_found() -> SourceError {
     SourceError::NotFound("herdr not found".to_string())
 }
 
+/// Why herdr gave no answer, for the log.
+#[derive(Debug, PartialEq)]
+struct Failure {
+    error: SourceError,
+    /// No herdr server is running: routine, so it is logged at debug, not as a warning.
+    no_server: bool,
+}
+
+impl From<SourceError> for Failure {
+    fn from(error: SourceError) -> Failure {
+        Failure {
+            error,
+            no_server: false,
+        }
+    }
+}
+
 /// herdr reports a failure as a nonzero exit with the reason on stderr.
-fn classify(status_code: i32, stdout: &str, stderr: &str) -> Result<String, SourceError> {
+fn classify(status_code: i32, stdout: &str, stderr: &str) -> Result<String, Failure> {
     if status_code == 0 {
         return Ok(stdout.to_string());
     }
     let reason = stderr.lines().find(|l| !l.trim().is_empty());
-    Err(SourceError::Failed(match reason {
-        Some(line) => format!("herdr not reachable: {}", line.trim()),
-        None => format!("herdr not reachable (exit {status_code})"),
-    }))
+    Err(Failure {
+        error: SourceError::Failed(match reason {
+            Some(line) => format!("herdr not reachable: {}", line.trim()),
+            None => format!("herdr not reachable (exit {status_code})"),
+        }),
+        no_server: reason.is_some_and(herdr::is_server_not_running),
+    })
 }
 
 /// Blocking: it starts a process.
-fn run(path: &Path, args: &[&str]) -> Result<String, SourceError> {
+fn run(path: &Path, args: &[&str]) -> Result<String, Failure> {
     let out = match output_with_timeout(Command::new(path).args(args), HERDR_TIMEOUT) {
         Ok(out) => out,
         Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
             return Err(SourceError::Failed(format!(
                 "herdr did not answer within {}s",
                 HERDR_TIMEOUT.as_secs()
-            )));
+            ))
+            .into());
         }
         Err(e) if e.kind() == std::io::ErrorKind::FileTooLarge => {
-            return Err(SourceError::Failed(
-                "herdr answered with too much output".to_string(),
-            ));
+            return Err(
+                SourceError::Failed("herdr answered with too much output".to_string()).into(),
+            );
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             invalidate();
-            return Err(not_found());
+            return Err(not_found().into());
         }
-        Err(e) => return Err(SourceError::Failed(format!("herdr failed to start: {e}"))),
+        Err(e) => return Err(SourceError::Failed(format!("herdr failed to start: {e}")).into()),
     };
     classify(
         out.status.code().unwrap_or(-1),
@@ -158,11 +179,36 @@ fn run(path: &Path, args: &[&str]) -> Result<String, SourceError> {
 pub struct HerdrSource {
     /// The last label failure logged, so a persistent one isn't logged every poll.
     last_label_error: std::sync::Mutex<Option<String>>,
+    /// The last failure logged, for the same reason.
+    last_error: std::sync::Mutex<Option<SourceError>>,
 }
 
 impl DataSource for HerdrSource {
+    /// Never fails: no herdr, no running server or no answer adds nothing.
     fn fetch(&self) -> Result<Vec<Agent>, SourceError> {
-        self.fetch_from(&resolve().ok_or_else(not_found)?)
+        let result = match resolve() {
+            Some(path) => self.fetch_from(&path),
+            None => Err(not_found().into()),
+        };
+        let mut last = self.last_error.lock().expect("herdr error");
+        match result {
+            Ok(agents) => {
+                *last = None;
+                Ok(agents)
+            }
+            Err(Failure { error, no_server }) => {
+                if last.as_ref() != Some(&error) {
+                    let (SourceError::NotFound(reason) | SourceError::Failed(reason)) = &error;
+                    if no_server || matches!(error, SourceError::NotFound(_)) {
+                        tracing::debug!("herdr: {reason}");
+                    } else {
+                        tracing::warn!("herdr: {reason}");
+                    }
+                    *last = Some(error);
+                }
+                Ok(Vec::new())
+            }
+        }
     }
 
     fn emitted_statuses(&self) -> &'static [Status] {
@@ -172,10 +218,11 @@ impl DataSource for HerdrSource {
 
 impl HerdrSource {
     /// `fetch` with the executable already resolved, so a test can point it at a fake.
-    fn fetch_from(&self, path: &Path) -> Result<Vec<Agent>, SourceError> {
+    fn fetch_from(&self, path: &Path) -> Result<Vec<Agent>, Failure> {
         let agents = run(path, &["agent", "list"])?;
         // Labels only decorate the list; without them each line shows the workspace id.
         let labels = match run(path, &["workspace", "list"])
+            .map_err(|f| f.error)
             .and_then(|json| herdr::parse_workspaces(&json).map_err(SourceError::Failed))
         {
             Ok(labels) => {
@@ -192,7 +239,7 @@ impl HerdrSource {
                 Default::default()
             }
         };
-        herdr::parse_agents(&agents, &labels).map_err(SourceError::Failed)
+        herdr::parse_agents(&agents, &labels).map_err(|e| SourceError::Failed(e).into())
     }
 }
 
@@ -282,7 +329,9 @@ mod tests {
             &prints(WORKSPACE_LIST),
         );
         assert_eq!(
-            HerdrSource::default().fetch_from(&fake.path()),
+            HerdrSource::default()
+                .fetch_from(&fake.path())
+                .map_err(|f| f.error),
             Err(SourceError::Failed(
                 "herdr not reachable: Error: server not running".into()
             ))
@@ -308,7 +357,10 @@ mod tests {
             "echo 'herdr 9.9 — usage: ...'",
             &prints(WORKSPACE_LIST),
         );
-        let Err(SourceError::Failed(msg)) = HerdrSource::default().fetch_from(&fake.path()) else {
+        let Err(SourceError::Failed(msg)) = HerdrSource::default()
+            .fetch_from(&fake.path())
+            .map_err(|f| f.error)
+        else {
             panic!("expected a failure");
         };
         assert!(msg.starts_with("unreadable agent list"), "{msg}");
@@ -322,7 +374,9 @@ mod tests {
             &prints(WORKSPACE_LIST),
         );
         assert_eq!(
-            HerdrSource::default().fetch_from(&fake.path()),
+            HerdrSource::default()
+                .fetch_from(&fake.path())
+                .map_err(|f| f.error),
             Err(SourceError::Failed(
                 "herdr answered with too much output".into()
             ))
@@ -335,7 +389,9 @@ mod tests {
         let path = fake.path();
         drop(fake);
         assert!(matches!(
-            HerdrSource::default().fetch_from(&path),
+            HerdrSource::default()
+                .fetch_from(&path)
+                .map_err(|f| f.error),
             Err(SourceError::NotFound(_))
         ));
     }
@@ -372,16 +428,26 @@ mod tests {
             "Error: Os { code: 1, kind: PermissionDenied, message: \"Operation not permitted\" }\n";
         assert_eq!(
             classify(1, "", stderr),
-            Err(SourceError::Failed(
-                "herdr not reachable: Error: Os { code: 1, kind: PermissionDenied, message: \"Operation not permitted\" }".to_string()
-            ))
+            Err(Failure {
+                error: SourceError::Failed(
+                    "herdr not reachable: Error: Os { code: 1, kind: PermissionDenied, message: \"Operation not permitted\" }".to_string()
+                ),
+                no_server: false,
+            })
         );
+    }
+
+    #[test]
+    fn a_stopped_server_is_marked_no_server() {
+        // Real stderr of `herdr agent list` (herdr 0.9.5) with no server, exit 1
+        let stderr = r#"{"id":"cli:agent:list","error":{"code":"server_not_running","message":"no herdr server is running"}}"#;
+        assert!(classify(1, "", stderr).unwrap_err().no_server);
     }
 
     #[test]
     fn a_silent_failure_still_says_how_it_exited() {
         assert_eq!(
-            classify(2, "", "\n"),
+            classify(2, "", "\n").map_err(|f| f.error),
             Err(SourceError::Failed(
                 "herdr not reachable (exit 2)".to_string()
             ))
