@@ -4,29 +4,20 @@
 use agent_core::{Agent, DataSource, SourceError, Status};
 
 pub struct MergedSource {
-    herdr: Box<dyn DataSource>,
-    /// After herdr, in the order their cards are shown (kitty, Rex, the hook sessions).
-    others: Vec<Box<dyn DataSource>>,
+    /// In the order their cards are shown (herdr, kitty, Rex, the hook sessions).
+    sources: Vec<Box<dyn DataSource>>,
     emitted: &'static [Status],
 }
 
 impl MergedSource {
-    pub fn new(herdr: Box<dyn DataSource>, others: Vec<Box<dyn DataSource>>) -> MergedSource {
+    pub fn new(sources: Vec<Box<dyn DataSource>>) -> MergedSource {
         let union: Vec<Status> = Status::ALL
             .into_iter()
-            .filter(|s| {
-                std::iter::once(&herdr)
-                    .chain(&others)
-                    .any(|src| src.emitted_statuses().contains(s))
-            })
+            .filter(|s| sources.iter().any(|src| src.emitted_statuses().contains(s)))
             .collect();
         // One source per process, built once at startup, so the leak is bounded.
         let emitted = Box::leak(union.into_boxed_slice());
-        MergedSource {
-            herdr,
-            others,
-            emitted,
-        }
+        MergedSource { sources, emitted }
     }
 }
 
@@ -45,28 +36,16 @@ fn without_seen(later: Vec<Agent>, earlier: &[Agent]) -> Vec<Agent> {
 
 impl DataSource for MergedSource {
     fn fetch(&self) -> Result<Vec<Agent>, SourceError> {
-        let herdr = self.herdr.fetch();
-        // The others never hide herdr's agents: a failing one adds nothing.
-        let others: Vec<Vec<Agent>> = self
-            .others
-            .iter()
-            .map(|src| src.fetch().unwrap_or_default())
-            .collect();
-        // The same agent can arrive from several sources (Codex's hook also fires inside
-        // herdr, kitty or Rex); the earlier source's card wins.
-        let (mut agents, herdr_error) = match herdr {
-            Ok(agents) => (agents, None),
-            Err(e @ SourceError::NotFound(_)) => (Vec::new(), Some(e)),
-            Err(e) => return Err(e),
-        };
-        for later in others {
+        let mut agents = Vec::new();
+        for src in &self.sources {
+            // A source that is not running or fails adds nothing and never hides the others.
+            let later = src.fetch().unwrap_or_default();
+            // The same agent can arrive from several sources (Codex's hook also fires inside
+            // herdr, kitty or Rex); the earlier source's card wins.
             let later = without_seen(later, &agents);
             agents.extend(later);
         }
-        match herdr_error {
-            Some(e) if agents.is_empty() => Err(e),
-            _ => Ok(agents),
-        }
+        Ok(agents)
     }
 
     fn emitted_statuses(&self) -> &'static [Status] {
@@ -151,9 +130,9 @@ mod tests {
             Box::new(Fake {
                 result,
                 emitted: &[],
-            })
+            }) as Box<dyn DataSource>
         };
-        MergedSource::new(fake(herdr), vec![fake(kitty), fake(hooks)]).fetch()
+        MergedSource::new(vec![fake(herdr), fake(kitty), fake(hooks)]).fetch()
     }
 
     fn not_found() -> SourceError {
@@ -173,18 +152,15 @@ mod tests {
     }
 
     #[test]
-    fn without_herdr_or_sessions_herdr_is_reported_missing() {
-        assert_eq!(
-            merged(Err(not_found()), Ok(vec![]), Ok(vec![])),
-            Err(not_found())
-        );
+    fn without_herdr_or_sessions_there_are_no_agents() {
+        assert_eq!(merged(Err(not_found()), Ok(vec![]), Ok(vec![])), Ok(vec![]));
     }
 
     #[test]
-    fn a_herdr_failure_is_reported_even_with_sessions() {
-        let failed = SourceError::Failed("boom".into());
-        let got = merged(Err(failed.clone()), Ok(vec![]), Ok(vec![agent("c")]));
-        assert_eq!(got, Err(failed));
+    fn a_herdr_failure_is_ignored_and_the_others_are_shown() {
+        let failed = SourceError::Failed("server not running".into());
+        let got = merged(Err(failed), Ok(vec![agent("k")]), Ok(vec![agent("c")]));
+        assert_eq!(got, Ok(vec![agent("k"), agent("c")]));
     }
 
     fn emitted(
@@ -196,9 +172,9 @@ mod tests {
             Box::new(Fake {
                 result: Ok(vec![]),
                 emitted,
-            })
+            }) as Box<dyn DataSource>
         };
-        MergedSource::new(fake(herdr), vec![fake(kitty), fake(hooks)]).emitted_statuses()
+        MergedSource::new(vec![fake(herdr), fake(kitty), fake(hooks)]).emitted_statuses()
     }
 
     #[test]
@@ -298,13 +274,6 @@ mod tests {
         assert_eq!(got, Ok(vec![agent("c")]));
     }
 
-    #[test]
-    fn a_herdr_failure_is_reported_even_with_kitty_cards() {
-        let failed = SourceError::Failed("boom".into());
-        let got = merged(Err(failed.clone()), Ok(vec![agent("k")]), Ok(vec![]));
-        assert_eq!(got, Err(failed));
-    }
-
     fn merged_with_rex(
         kitty: Result<Vec<Agent>, SourceError>,
         rex: Result<Vec<Agent>, SourceError>,
@@ -316,10 +285,12 @@ mod tests {
                 emitted: &[],
             }) as Box<dyn DataSource>
         };
-        MergedSource::new(
+        MergedSource::new(vec![
             fake(Err(not_found())),
-            vec![fake(kitty), fake(rex), fake(hooks)],
-        )
+            fake(kitty),
+            fake(rex),
+            fake(hooks),
+        ])
         .fetch()
     }
 

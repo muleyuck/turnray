@@ -151,14 +151,10 @@ pub fn panel_frame(icon: Rect, width: f64, height: f64, visible: Rect) -> Rect {
     }
 }
 
-/// The panel line for a failed fetch. A missing herdr says what to do about it.
+/// The panel line for a failed fetch.
 pub fn error_line(e: &SourceError) -> String {
-    match e {
-        SourceError::NotFound(msg) => {
-            format!("{msg} — install herdr, or the turnray plugin for Claude Code")
-        }
-        SourceError::Failed(msg) => msg.clone(),
-    }
+    let (SourceError::NotFound(msg) | SourceError::Failed(msg)) = e;
+    msg.clone()
 }
 
 /// Text from herdr is shown as-is, and a terminal title is whatever a program in the pane
@@ -537,11 +533,8 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_herdr_says_what_to_do() {
-        assert_eq!(
-            error_line(&SourceError::NotFound("herdr not found".into())),
-            "herdr not found — install herdr, or the turnray plugin for Claude Code"
-        );
+    fn an_error_line_is_the_errors_message() {
+        assert_eq!(error_line(&SourceError::NotFound("gone".into())), "gone");
         assert_eq!(error_line(&SourceError::Failed("boom".into())), "boom");
     }
 

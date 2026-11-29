@@ -118,9 +118,36 @@ pub fn parse_agents(json: &str, labels: &HashMap<String, String>) -> Result<Vec<
         .collect())
 }
 
+#[derive(Deserialize)]
+struct ErrorEnvelope {
+    error: ErrorBody,
+}
+
+#[derive(Deserialize)]
+struct ErrorBody {
+    code: String,
+}
+
+/// Whether a line herdr wrote to stderr says no herdr server is running.
+pub fn is_server_not_running(stderr_line: &str) -> bool {
+    serde_json::from_str::<ErrorEnvelope>(stderr_line)
+        .is_ok_and(|e| e.error.code == "server_not_running")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stopped_server_is_told_apart_from_other_errors() {
+        // Real stderr of `herdr agent list` (herdr 0.9.5) with no server, exit 1
+        let stopped = r#"{"id":"cli:agent:list","error":{"code":"server_not_running","message":"no herdr server is running at /h/herdr.sock; run `herdr` to start or attach it"}}"#;
+        assert!(is_server_not_running(stopped));
+        assert!(!is_server_not_running(
+            r#"{"id":"cli:agent:list","error":{"code":"other","message":"x"}}"#
+        ));
+        assert!(!is_server_not_running("Error: server not running"));
+    }
 
     // Trimmed from real `herdr agent list` / `herdr workspace list` output.
     const AGENTS: &str = r#"{"id":"cli:agent:list","result":{"agents":[

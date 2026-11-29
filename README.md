@@ -23,7 +23,7 @@ waiting for you — without changing your terminal layout. The name is *turn*
 - **Agent list** — click the icon for every agent with its workspace and title, grouped by
   status
 - **Your priority** — reorder the statuses to decide which one the menu bar puts first
-- **Live** — updates every second, and warns you when herdr can't be reached
+- **Live** — updates every second; herdr, kitty or Rex not running just adds nothing
 - **kitty too** — Claude Code and Codex in kitty windows show up without a plugin
   ([kitty](#kitty))
 - **Rex too** — so do Claude Code and Codex in Rex's terminal blocks ([Rex](#rex))
@@ -117,7 +117,7 @@ the count of agents in that status right next to it:
 Two other icons have no count:
 
 - **The app's mark alone** — no agents
-- **A warning triangle** — herdr can't be reached; the panel says why
+- **A warning triangle** — turnray itself failed to fetch; the panel says why
 
 Choose between two styles in the panel's settings:
 
