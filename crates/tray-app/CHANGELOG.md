@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.7.0](https://github.com/muleyuck/turnray/compare/v0.6.0...v0.7.0) (2026-11-29)
+
+
+### Features
+
+* keep a log file and show it from the settings ([#50](https://github.com/muleyuck/turnray/issues/50)) ([c97f9c5](https://github.com/muleyuck/turnray/commit/c97f9c5d9e9120eec28e357ea2557294323df317))
+
+
+### Bug Fixes
+
+* ignore herdr when it isn't running and show the other sources ([#48](https://github.com/muleyuck/turnray/issues/48)) ([7a19f1e](https://github.com/muleyuck/turnray/commit/7a19f1ec7297bb4d098fdc19822c6a2d5471e2c4))
+
 ## [0.6.0](https://github.com/muleyuck/turnray/compare/v0.5.0...v0.6.0) (2026-11-28)
 
 
