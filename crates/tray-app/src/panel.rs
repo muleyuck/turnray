@@ -21,11 +21,11 @@ use objc2_app_kit::{
     NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
     NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowCollectionBehavior,
     NSWindowDidMoveNotification, NSWindowDidResignKeyNotification, NSWindowDidResizeNotification,
-    NSWindowStyleMask,
+    NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{
     NSArray, NSData, NSEdgeInsets, NSNotification, NSNotificationCenter, NSObject, NSPoint, NSRect,
-    NSSize, NSString,
+    NSSize, NSString, NSURL,
 };
 use tao::event_loop::EventLoopProxy;
 
@@ -68,6 +68,17 @@ define_class!(
         #[unsafe(method(quit:))]
         fn quit(&self, _sender: Option<&AnyObject>) {
             let _ = self.ivars().proxy.send_event(UserEvent::Quit);
+        }
+
+        /// Opens a Finder window with the log file selected.
+        #[unsafe(method(showLog:))]
+        fn show_log(&self, _sender: Option<&AnyObject>) {
+            let Some(path) = crate::log::path() else {
+                return;
+            };
+            let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+            NSWorkspace::sharedWorkspace()
+                .activateFileViewerSelectingURLs(&NSArray::from_retained_slice(&[url]));
         }
 
         #[unsafe(method(style:))]
@@ -556,7 +567,8 @@ struct LoginViews {
     checkbox: Retained<NSButton>,
 }
 
-/// The settings view, built once: Style, the five priority rows, then Launch at login.
+/// The settings view, built once: Style, the five priority rows, Launch at login, then
+/// the button that shows the log file.
 fn settings_view(
     target: &Target,
     mtm: MainThreadMarker,
@@ -615,6 +627,18 @@ fn settings_view(
     settings.addArrangedSubview(&login.rule);
     fill_width(&login.rule, &settings, 0.0);
     settings.addArrangedSubview(&login.checkbox);
+    let log_rule = separator(mtm);
+    settings.addArrangedSubview(&log_rule);
+    fill_width(&log_rule, &settings, 0.0);
+    let log_button = unsafe {
+        NSButton::buttonWithTitle_target_action(
+            &NSString::from_str("Show Log in Finder"),
+            Some(target),
+            Some(sel!(showLog:)),
+            mtm,
+        )
+    };
+    settings.addArrangedSubview(&log_button);
     (settings, style_control, rows, login)
 }
 

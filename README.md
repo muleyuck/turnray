@@ -150,8 +150,16 @@ Press ⚙ at the bottom of the panel to switch it to its settings, where you can
 - Start turnray at login (**Launch at login**, macOS 13 or later). This one is not saved
   with the others: macOS keeps it, and it shows up in **System Settings > General > Login
   Items**
+- Find the log (**Show Log in Finder**)
 
 Settings are saved to `~/Library/Application Support/turnray/settings`.
+
+### Log
+
+turnray writes warnings and errors to `~/Library/Logs/turnray/turnray.log`, which
+Console.app also lists under **Log Reports**. Before it passes 1 MB, it is moved to
+`turnray.log.old`. **Show Log in Finder** in the settings opens a Finder window with it
+selected.
 
 <img src="docs/images/settings.png" alt="The settings view" width="312">
 
@@ -286,7 +294,7 @@ make test   # cargo check / test / clippy / fmt
 make icons  # re-render assets/*.svg to the embedded PNGs (needs: brew install resvg)
 ```
 
-Logs go to stderr when launched from a terminal:
+Launched from a terminal, the log also goes to stderr, and `RUST_LOG` sets its level:
 
 ```sh
 RUST_LOG=debug ./target/release/turnray

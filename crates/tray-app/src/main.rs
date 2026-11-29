@@ -4,6 +4,7 @@ mod herdr;
 mod hooks;
 mod images;
 mod kitty;
+mod log;
 mod login;
 mod menu;
 mod merged;
@@ -42,13 +43,40 @@ fn usage() -> ! {
     std::process::exit(2);
 }
 
-fn main() {
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
-        .with_writer(std::io::stderr)
-        .init();
+/// The app logs warnings and up to stderr and to its log file; `RUST_LOG` overrides the
+/// level. A hook's stderr goes to the agent, so it keeps to errors there, as before.
+fn init_logging(app: bool) {
+    use tracing_subscriber::filter::{EnvFilter, LevelFilter};
+    use tracing_subscriber::fmt::writer::MakeWriterExt;
 
+    let builder = tracing_subscriber::fmt().with_writer(std::io::stderr);
+    if !app {
+        builder
+            .with_env_filter(EnvFilter::from_default_env())
+            .init();
+        return;
+    }
+    let filter = EnvFilter::builder()
+        .with_default_directive(LevelFilter::WARN.into())
+        .from_env_lossy();
+    let file = log::path().map(|p| (log::Log::open(&p), p));
+    match file {
+        Some((Ok(file), _)) => builder
+            .with_env_filter(filter)
+            .with_ansi(false)
+            .with_writer(std::io::stderr.and(std::sync::Mutex::new(file)))
+            .init(),
+        Some((Err(e), path)) => {
+            builder.with_env_filter(filter).init();
+            tracing::warn!("log file {}: {e}", path.display());
+        }
+        None => builder.with_env_filter(filter).init(),
+    }
+}
+
+fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    init_logging(args.is_empty());
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         [] => {}
         ["hook", name] => match HookAgent::parse(name) {
