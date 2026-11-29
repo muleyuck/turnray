@@ -15,7 +15,7 @@ make test     # cargo check --all-targets / test / clippy / fmt --check — run 
 make icons    # re-render the menu bar PNGs and AppIcon.icns from crates/tray-app/assets/*.svg
 make app      # universal, ad-hoc signed target/turnray.app + target/turnray-<version>.zip
 cargo test -p tray-app <name>   # one test, or every test whose name contains <name>
-RUST_LOG=debug ./target/release/turnray   # logs go to stderr
+RUST_LOG=debug ./target/release/turnray   # logs go to stderr and ~/Library/Logs/turnray/turnray.log
 ```
 
 The pre-commit hooks (`.pre-commit-config.yaml`) run the same checks as `make test`.
@@ -57,6 +57,8 @@ A Cargo workspace with two crates:
     cancels the session when it closes the panel
   - `login.rs` turns launch at login on and off through `SMAppService` (macOS 13+, and
     only from the `.app`); macOS keeps that setting, not `store.rs`
+  - `log.rs` opens the app's log file, `~/Library/Logs/turnray/turnray.log`, moving it
+    aside past 1 MB; the settings view's Show Log in Finder reveals it
 
 - `plugin/` is the Claude Code plugin (`.claude-plugin/plugin.json`, `hooks/hooks.json`,
   `scripts/turnray-hook`, which finds `turnray.app` and runs `turnray hook claude`);
