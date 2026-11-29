@@ -45,8 +45,8 @@ fn without_seen(later: Vec<Agent>, earlier: &[Agent]) -> Vec<Agent> {
 
 impl DataSource for MergedSource {
     fn fetch(&self) -> Result<Vec<Agent>, SourceError> {
-        let herdr = self.herdr.fetch();
-        // The others never hide herdr's agents: a failing one adds nothing.
+        // A source that is not running or fails adds nothing and never hides the others.
+        let mut agents = self.herdr.fetch().unwrap_or_default();
         let others: Vec<Vec<Agent>> = self
             .others
             .iter()
@@ -54,19 +54,11 @@ impl DataSource for MergedSource {
             .collect();
         // The same agent can arrive from several sources (Codex's hook also fires inside
         // herdr, kitty or Rex); the earlier source's card wins.
-        let (mut agents, herdr_error) = match herdr {
-            Ok(agents) => (agents, None),
-            Err(e @ SourceError::NotFound(_)) => (Vec::new(), Some(e)),
-            Err(e) => return Err(e),
-        };
         for later in others {
             let later = without_seen(later, &agents);
             agents.extend(later);
         }
-        match herdr_error {
-            Some(e) if agents.is_empty() => Err(e),
-            _ => Ok(agents),
-        }
+        Ok(agents)
     }
 
     fn emitted_statuses(&self) -> &'static [Status] {
@@ -173,18 +165,15 @@ mod tests {
     }
 
     #[test]
-    fn without_herdr_or_sessions_herdr_is_reported_missing() {
-        assert_eq!(
-            merged(Err(not_found()), Ok(vec![]), Ok(vec![])),
-            Err(not_found())
-        );
+    fn without_herdr_or_sessions_there_are_no_agents() {
+        assert_eq!(merged(Err(not_found()), Ok(vec![]), Ok(vec![])), Ok(vec![]));
     }
 
     #[test]
-    fn a_herdr_failure_is_reported_even_with_sessions() {
-        let failed = SourceError::Failed("boom".into());
-        let got = merged(Err(failed.clone()), Ok(vec![]), Ok(vec![agent("c")]));
-        assert_eq!(got, Err(failed));
+    fn a_herdr_failure_is_ignored_and_the_others_are_shown() {
+        let failed = SourceError::Failed("server not running".into());
+        let got = merged(Err(failed), Ok(vec![agent("k")]), Ok(vec![agent("c")]));
+        assert_eq!(got, Ok(vec![agent("k"), agent("c")]));
     }
 
     fn emitted(
@@ -296,13 +285,6 @@ mod tests {
             Ok(vec![agent("c")]),
         );
         assert_eq!(got, Ok(vec![agent("c")]));
-    }
-
-    #[test]
-    fn a_herdr_failure_is_reported_even_with_kitty_cards() {
-        let failed = SourceError::Failed("boom".into());
-        let got = merged(Err(failed.clone()), Ok(vec![agent("k")]), Ok(vec![]));
-        assert_eq!(got, Err(failed));
     }
 
     fn merged_with_rex(
