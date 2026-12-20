@@ -62,6 +62,13 @@ const SEEN_KEY: &str = "Workspace.programActivitySeen";
 /// per status seen, `date` being that status's `updated_at`. Unreadable means nothing seen.
 #[cfg(target_os = "macos")]
 fn seen_in_rex_app() -> rex::Seen {
+    // This runs on a tokio blocking thread that has no autorelease pool of its own: without
+    // this one, every copy of the receipts Foundation hands out after Rex writes them is kept.
+    objc2::rc::autoreleasepool(|_| read_seen_in_rex_app())
+}
+
+#[cfg(target_os = "macos")]
+fn read_seen_in_rex_app() -> rex::Seen {
     use objc2::AllocAnyThread;
     use objc2_foundation::{NSArray, NSDate, NSDictionary, NSString, NSUserDefaults};
 
