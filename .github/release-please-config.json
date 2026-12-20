@@ -8,12 +8,9 @@
       "changelog-path": "crates/tray-app/CHANGELOG.md",
       "exclude-paths": [".agents", ".claude-plugin", ".github", "docs", "plugin", "plugin-codex"],
       "extra-files": [
+        { "type": "toml", "path": "crates/agent-core/Cargo.toml", "jsonpath": "$.package.version" },
         { "type": "toml", "path": "crates/tray-app/Cargo.toml", "jsonpath": "$.package.version" },
-        {
-          "type": "toml",
-          "path": "Cargo.lock",
-          "jsonpath": "$.package[?(!@.source && @.name.value=='tray-app')].version"
-        }
+        { "type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(!@.source)].version" }
       ],
       "changelog-sections": [
         { "type": "feat", "section": "Features" },
