@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/muleyuck/turnray/compare/v0.7.0...v0.7.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* drain an autorelease pool when reading Rex's seen receipts ([#62](https://github.com/muleyuck/turnray/issues/62)) ([93f8bcb](https://github.com/muleyuck/turnray/commit/93f8bcbff9a2d051416ffcd35a816ec7a64b2cda))
+
 ## [0.7.0](https://github.com/muleyuck/turnray/compare/v0.6.0...v0.7.0) (2026-11-29)
 
 

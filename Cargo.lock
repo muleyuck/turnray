@@ -1840,7 +1840,7 @@ dependencies = [
 
 [[package]]
 name = "tray-app"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "agent-core",
  "block2",
