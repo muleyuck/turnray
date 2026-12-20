@@ -91,22 +91,30 @@ struct Title {
 /// record), the `updated_at` of the newest status the user has seen, in milliseconds since
 /// the Unix epoch. The app keeps it in its preferences, not on the server.
 #[derive(Debug, Default, Clone, PartialEq)]
-pub struct Seen(HashMap<(String, String), i64>);
+pub struct Seen {
+    newest: HashMap<(String, String), i64>,
+    /// The oldest time of any receipt. The app keeps a bounded list and drops the oldest
+    /// receipts first (seen in Rex 1.0.1: 1000 of them), so a status older than this one
+    /// may have been seen with its receipt dropped.
+    oldest: Option<i64>,
+}
 
 impl Seen {
     /// Keeps the newest time for each block and record.
     pub fn insert(&mut self, block: &str, record: &str, millis: i64) {
         let newest = self
-            .0
+            .newest
             .entry((block.to_string(), record.to_string()))
             .or_insert(millis);
         *newest = (*newest).max(millis);
+        self.oldest = Some(self.oldest.map_or(millis, |o| o.min(millis)));
     }
 
-    fn get(&self, block: &str, record: &str) -> Option<i64> {
-        self.0
-            .get(&(block.to_string(), record.to_string()))
-            .copied()
+    /// Whether the status of this block and record that changed at `updated` was seen,
+    /// counting one older than every receipt as seen.
+    fn has_seen(&self, block: &str, record: &str, updated: i64) -> bool {
+        let at = self.newest.get(&(block.to_string(), record.to_string()));
+        at.is_some_and(|&at| at >= updated) || self.oldest.is_some_and(|o| updated < o)
     }
 }
 
@@ -172,9 +180,10 @@ fn seen_done_is_idle(status: Status, block: &Block, record: &Record, seen: &Seen
     ) else {
         return status;
     };
-    match seen.get(block_id, record.id.as_deref().unwrap_or("")) {
-        Some(at) if at >= updated => Status::Idle,
-        _ => status,
+    if seen.has_seen(block_id, record.id.as_deref().unwrap_or(""), updated) {
+        Status::Idle
+    } else {
+        status
     }
 }
 
@@ -603,6 +612,20 @@ mod tests {
         let mut s = seen("b1", "", DONE_AT);
         s.insert("b1", "", DONE_AT - 5_000);
         assert_eq!(parse(DONE_B1, &s).unwrap()[0].status, Status::Idle);
+    }
+
+    #[test]
+    fn a_done_record_older_than_every_receipt_rex_keeps_is_idle() {
+        let s = seen("b2", "", DONE_AT + 1);
+        assert_eq!(parse(DONE_B1, &s).unwrap()[0].status, Status::Idle);
+    }
+
+    #[test]
+    fn without_receipts_a_done_record_stays_done() {
+        assert_eq!(
+            parse(DONE_B1, &Seen::default()).unwrap()[0].status,
+            Status::Done
+        );
     }
 
     #[test]
