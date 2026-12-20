@@ -22,8 +22,6 @@ jobs:
       contents: write
       pull-requests: write
     uses: muleyuck/github-actions/.github/workflows/release-please.yml@v1
-    with:
-      path: crates/tray-app
 
   release:
     needs: release-please
