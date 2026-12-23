@@ -1,11 +1,17 @@
 {
   "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
-  "release-type": "rust",
+  "release-type": "simple",
   "skip-github-release": false,
   "include-component-in-tag": false,
-  "plugins": ["cargo-workspace"],
   "packages": {
-    "crates/tray-app": {
+    ".": {
+      "changelog-path": "crates/tray-app/CHANGELOG.md",
+      "exclude-paths": [".agents", ".claude-plugin", ".github", "docs", "plugin", "plugin-codex"],
+      "extra-files": [
+        { "type": "toml", "path": "crates/agent-core/Cargo.toml", "jsonpath": "$.package.version" },
+        { "type": "toml", "path": "crates/tray-app/Cargo.toml", "jsonpath": "$.package.version" },
+        { "type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(!@.source)].version" }
+      ],
       "changelog-sections": [
         { "type": "feat", "section": "Features" },
         { "type": "fix", "section": "Bug Fixes" },
