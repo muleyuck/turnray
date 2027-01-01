@@ -1,7 +1,9 @@
 # AGENTS.md
 
-turnray is a macOS menu bar app that shows the status of AI agents running under herdr.
-See README.md for what it does from a user's side; this file is what you need to change it.
+turnray is a macOS menu bar app that shows the status of AI agents: those running under
+herdr, and Claude Code and Codex in any terminal.
+See README.md and docs/ for what it does from a user's side; this file is what you need to
+change it.
 
 ## Toolchain
 
