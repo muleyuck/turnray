@@ -19,8 +19,10 @@ cask "turnray" do
   zap trash: "~/Library/Application Support/turnray"
 
   caveats <<~EOS
-    turnray shows agents from herdr, so either run herdr (for example:
-    brew install herdr) or install its Claude Code or Codex plugin:
+    turnray shows agents from herdr (for example: brew install herdr), and
+    Claude Code and Codex in Rex or, with remote control on, in kitty 0.50.0
+    or later. For Claude Code or Codex in any other terminal, install its
+    plugin:
 
       claude plugin marketplace add muleyuck/turnray
       claude plugin install turnray@turnray
